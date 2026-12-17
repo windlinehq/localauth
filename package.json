@@ -1,0 +1,17 @@
+{
+  "name": "@windline/localauth",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@windline/core": "link:../core",
+    "@windline/sdk": "link:../core/packages/sdk",
+    "@types/bun": "^1.3.0",
+    "typescript": "~5.9.3"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "name": "localauth",
+  "entry": "src/index.ts",
+  "provides": ["auth@1"]
+}
