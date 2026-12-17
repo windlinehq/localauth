@@ -1,4 +1,5 @@
 import type {
+  AuthForm,
   AuthScopeProvider,
   CallInfo,
   JsonSchema,
@@ -155,14 +156,21 @@ export function createLogin(
 
   return {
     async describe() {
+      const form: AuthForm = {
+        fields: [
+          { id: "username", type: "text", label: "Username", autocomplete: "username", required: true },
+          { id: "password", type: "secret", label: "Password", autocomplete: "current-password", required: true },
+        ],
+        submitLabel: "Sign in",
+      };
       return {
         id: context.name,
-        label: "Username and password",
+        label: "Local account",
         flow: "credentials",
-        fields: [
-          { name: "username", label: "Username" },
-          { name: "password", label: "Password", secret: true },
-        ],
+        form,
+        // Older auth@1 clients only understand fields. Derive both views from one definition.
+        fields: form.fields.map(({ id: name, type, label }) =>
+          type === "secret" ? { name, label, secret: true } : { name, label }),
       };
     },
 
@@ -190,6 +198,8 @@ export function createLogin(
 
       const { username, password } = input.payload;
       if (
+        !Object.hasOwn(input.payload, "username") || !Object.hasOwn(input.payload, "password") ||
+        Object.keys(input.payload).length !== 2 ||
         typeof username !== "string" || username.length > MAX_USERNAME_LENGTH ||
         typeof password !== "string" || password.length > MAX_PASSWORD_LENGTH
       ) {

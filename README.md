@@ -46,17 +46,27 @@ Credentials live in `$WINDLINE_HOME/data/localauth/credentials.sqlite` (default 
 
 A consumer declares `"require": ["auth@1"]` or uses `want` for optional sign-in. The UI server calls the scope and owns the browser session.
 
+Call `describe()` for the local account form. It contains a required `username` text field and a required `password` secret field. Both have password-manager hints. Existing clients can still read the top-level `fields` list.
+
 ```ts
-const auth = context.scopes;
-const info = await auth.call("auth@1", "localauth", "describe");
+import { getAuthForm, isAuthFormPayload } from "@windline/sdk";
+import type { AuthProviderInfo, BeginLoginResult, CompleteLoginResult } from "@windline/sdk";
+
+const auth = context.scopes.as(attemptId);
+const info = await auth.call("auth@1", "localauth", "describe") as AuthProviderInfo;
 const challenge = await auth.call("auth@1", "localauth", "beginLogin") as BeginLoginResult;
-const login = await auth.call("auth@1", "localauth", "completeLogin", {
-  challengeId: challenge.challengeId,
-  payload: { username, password },
-}) as LoginResult;
+const form = getAuthForm(info, challenge);
+
+// Render the form and collect a string for each field ID.
+if (!form || !isAuthFormPayload(form, payload)) throw new Error("Invalid sign-in form.");
+const result = await auth.call("auth@1", "localauth", "completeLogin", {
+  challengeId: challenge.challengeId, payload,
+}) as CompleteLoginResult;
 ```
 
-Use the SDK types `BeginLoginResult` and `LoginResult`. Start a new challenge for each attempt. Challenges are bound to the calling plugin, expire after five minutes and are consumed once. Bind the attempt to the requesting browser in your UI server. Use HTTPS, keep the returned Core token on the server and verify it when authorizing requests. Never log the credentials or login result.
+Localauth completes in one step. For multiple providers, handle `result.status === "continue"` before using a login token. See the [Core sign-in guide](https://github.com/windlinehq/core/blob/main/docs/AUTH.md) for the full contract.
+
+Generate a fresh opaque `attemptId` on the server and bind it to the requesting browser. Challenges are bound to the caller, expire after five minutes and are consumed once. Use HTTPS, keep the returned Core token on the server and verify it when authorizing requests. Never log the credentials or login result.
 
 Failed attempts return a generic error. The provider limits failures to five per username per 15-minute window, with two simultaneous checks per username and eight overall. The counters and outstanding challenges are bounded, process-local and reset on restart. Apply request limits at the UI server too.
 

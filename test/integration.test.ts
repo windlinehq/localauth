@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ensureHome, startCore } from "@windline/core";
-import type { BeginLoginResult, LoginResult, PluginContext } from "@windline/sdk";
+import { getAuthForm, isAuthFormPayload } from "@windline/sdk";
+import type { AuthProviderInfo, BeginLoginResult, CompleteLoginResult, PluginContext } from "@windline/sdk";
 
 const cli = resolve(import.meta.dir, "../../core/bin/windline.ts");
 const first = "a temporary password 123";
@@ -85,10 +86,17 @@ test("CLI enrollment, concurrent server login, password rotation and detach isol
     const { permissions: p, tokens } = core;
     const { scopes } = await client();
     const call = (method: string, input?: unknown) => scopes.call("auth@1", "localauth", method, input);
-    expect(await call("describe")).toMatchObject({ id: "localauth", flow: "credentials" });
+    const info = await call("describe") as AuthProviderInfo;
+    expect(info).toMatchObject({ id: "localauth", flow: "credentials" });
     async function login(password: string) {
-      const { challengeId } = await call("beginLogin", { identifier: "Alice" }) as BeginLoginResult;
-      return await call("completeLogin", { challengeId, payload: { username: "Alice", password } }) as LoginResult;
+      const challenge = await call("beginLogin") as BeginLoginResult;
+      const form = getAuthForm(info, challenge)!;
+      const payload = Object.fromEntries(form.fields.map(field =>
+        [field.id, field.type === "secret" ? password : "Alice"]));
+      expect(isAuthFormPayload(form, payload)).toBe(true);
+      const result = await call("completeLogin", { challengeId: challenge.challengeId, payload }) as CompleteLoginResult;
+      if (result.status === "continue") throw new Error("Unexpected second step.");
+      return result;
     }
     const issuer = "localauth-issuer";
     expect(p.resolvePrincipal("plugin:localauth")).toBe(issuer);

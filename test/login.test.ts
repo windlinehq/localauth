@@ -67,14 +67,31 @@ describe("localauth login provider", () => {
     const { login } = harness();
     await expect(login.describe({ caller: "plugin:ui" })).resolves.toEqual({
       id: "localauth",
-      label: "Username and password",
+      label: "Local account",
       flow: "credentials",
+      form: {
+        fields: [
+          { id: "username", type: "text", label: "Username", autocomplete: "username", required: true },
+          { id: "password", type: "secret", label: "Password", autocomplete: "current-password", required: true },
+        ],
+        submitLabel: "Sign in",
+      },
       fields: [
         { name: "username", label: "Username" },
         { name: "password", label: "Password", secret: true },
       ],
     });
     expect(Object.keys(authEventSchemas)).toEqual(["auth@1:AuthVerify", "auth@1:AuthFail"]);
+  });
+
+  test("rejects undeclared fields without passing them to hooks or minting", async () => {
+    const { login, events, mints } = harness();
+    const { challengeId } = await start(login);
+    await expect(login.completeLogin({ caller: "plugin:login-ui" }, {
+      challengeId, payload: { username: "alice", password: "correct horse", code: "private-code" },
+    })).rejects.toThrow("Login failed.");
+    expect(mints).toHaveLength(0);
+    expect(JSON.stringify(events)).not.toContain("private-code");
   });
 
   test("mints only for the attached identity after hooks and exposes token only to direct caller", async () => {
