@@ -16,13 +16,24 @@ windline user info asher
 
 Skip `user create` for an existing account. If the runtime was running before installation, restart it to load the new plugin. The example links username `alice` to Core user `asher`. Omitting the username prompts with the Core ID as the default. Enter the password twice at the hidden prompts.
 
-Usernames are case-sensitive, 1–64 ASCII letters, digits or `._@-`, starting with a letter or digit. Passwords must be at least 15 Unicode code points and at most 1024 UTF-8 bytes. Spaces are preserved.
+Usernames are case-sensitive, 1–64 ASCII letters, digits or `._@-`, starting with a letter or digit. Passwords default to a minimum of 15 Unicode code points and always have a maximum of 1024 UTF-8 bytes. Spaces are preserved.
 
 For automation, append `--password-stdin` to attach or passwd and redirect a single line from a protected secret source. The username defaults to the Core ID when using this option.
 
 ```sh
 windline plugin localauth passwd asher --password-stdin < /run/secrets/asher
 ```
+
+## Password length
+
+Set `minPasswordLength` under `[localauth]` in the home's `config.toml`, or use the CLI. This example sets a 12-character minimum.
+
+```sh
+windline config set localauth minPasswordLength 12
+windline config validate
+```
+
+Choose a whole number from 1 to 1024. Lowering the minimum allows weaker passwords. The next `user attach` or `passwd` command uses the new minimum. Existing passwords keep working after a change. Run `windline config unset localauth minPasswordLength` to restore the default.
 
 ## Manage access
 

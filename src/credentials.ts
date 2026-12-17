@@ -13,8 +13,7 @@ export interface Credential {
 
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/;
 const ARGON2ID_HASH_PATTERN = /^\$argon2id\$v=\d+\$m=\d+,t=\d+,p=\d+\$[^$]+\$[^$]+$/;
-const MIN_PASSWORD_CODEPOINTS = 15;
-const MAX_PASSWORD_BYTES = 1024;
+export const MAX_PASSWORD_BYTES = 1024;
 const COLUMNS = "user_id, username, external_id, password_hash";
 
 function validateUserId(userId: string): void {
@@ -29,16 +28,8 @@ function validateUsername(username: string): void {
   }
 }
 
-function isValidPassword(password: unknown): password is string {
-  return typeof password === "string"
-    && Buffer.byteLength(password, "utf8") <= MAX_PASSWORD_BYTES
-    && Array.from(password).length >= MIN_PASSWORD_CODEPOINTS;
-}
-
-function validatePassword(password: string): void {
-  if (!isValidPassword(password)) {
-    throw new TypeError("Use at least 15 characters and at most 1024 UTF-8 bytes for the password.");
-  }
+function isPasswordInput(password: unknown): password is string {
+  return typeof password === "string" && password.length > 0 && Buffer.byteLength(password, "utf8") <= MAX_PASSWORD_BYTES;
 }
 
 function validateRecord(record: Credential): void {
@@ -111,9 +102,15 @@ let dummyHashPromise: Promise<string> | undefined;
  */
 export class Credentials {
   private readonly db: Database;
+  private readonly minPasswordLength: number;
   private closed = false;
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, minPasswordLength: unknown = 15) {
+    if (typeof minPasswordLength !== "number" || !Number.isInteger(minPasswordLength)
+      || minPasswordLength < 1 || minPasswordLength > MAX_PASSWORD_BYTES) {
+      throw new TypeError(`minPasswordLength must be an integer from 1 to ${MAX_PASSWORD_BYTES}.`);
+    }
+    this.minPasswordLength = minPasswordLength;
     if (typeof dataDir !== "string" || dataDir.length === 0) throw new TypeError("Invalid data directory");
     const directory = resolve(dataDir);
     if (directory === resolve("/")) throw new TypeError("Invalid data directory");
@@ -166,7 +163,8 @@ export class Credentials {
   }
 
   async verify(username: string, password: string): Promise<Credential | null> {
-    if (!USERNAME_PATTERN.test(typeof username === "string" ? username : "") || !isValidPassword(password)) {
+    // Raising the minimum must not lock out users with an existing password.
+    if (!USERNAME_PATTERN.test(typeof username === "string" ? username : "") || !isPasswordInput(password)) {
       await this.verifyDummy("invalid credential input");
       return null;
     }
@@ -185,10 +183,17 @@ export class Credentials {
     }
   }
 
+  get passwordRequirement(): string {
+    const unit = this.minPasswordLength === 1 ? "character" : "characters";
+    return `Use at least ${this.minPasswordLength} ${unit} and at most ${MAX_PASSWORD_BYTES} UTF-8 bytes for the password.`;
+  }
+
   async prepare(userId: string, username: string, password: string): Promise<Credential> {
     validateUserId(userId);
     validateUsername(username);
-    validatePassword(password);
+    if (!isPasswordInput(password) || Array.from(password).length < this.minPasswordLength) {
+      throw new TypeError(this.passwordRequirement);
+    }
     const passwordHash = await Bun.password.hash(password, { algorithm: "argon2id" });
     return {
       userId,

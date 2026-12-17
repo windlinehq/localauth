@@ -7,10 +7,10 @@ import { Credentials, type Credential } from "../src/credentials";
 const temporaryDirectories: string[] = [];
 const stores: Credentials[] = [];
 
-async function createStore(): Promise<{ dataDir: string; store: Credentials }> {
+async function createStore(minPasswordLength?: number): Promise<{ dataDir: string; store: Credentials }> {
   const dataDir = await mkdtemp(join(tmpdir(), "localauth-credentials-"));
   temporaryDirectories.push(dataDir);
-  const store = new Credentials(dataDir);
+  const store = new Credentials(dataDir, minPasswordLength);
   stores.push(store);
   return { dataDir, store };
 }
@@ -21,6 +21,15 @@ afterEach(async () => {
 });
 
 describe("Credentials", () => {
+  it("keeps passwords nonempty and byte-limited at both policy boundaries", async () => {
+    const { store: shortest } = await createStore(1);
+    await expect(shortest.prepare("user", "alice", "")).rejects.toThrow("at least 1 character ");
+    await expect(shortest.prepare("user", "alice", "🙂")).resolves.toMatchObject({ username: "alice" });
+    const { store: longest } = await createStore(1024);
+    await expect(longest.prepare("user", "bob", "a".repeat(1024))).resolves.toMatchObject({ username: "bob" });
+    await expect(longest.prepare("user", "bob", "a".repeat(1023) + "é")).rejects.toThrow("1024 UTF-8 bytes");
+  });
+
   it("validates username and password policy and generates independent opaque IDs", async () => {
     const { store } = await createStore();
     const password = "123456789012345";

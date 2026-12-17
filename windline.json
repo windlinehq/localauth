@@ -1,5 +1,19 @@
 {
   "name": "localauth",
   "entry": "src/index.ts",
-  "provides": ["auth@1"]
+  "provides": ["auth@1"],
+  "config": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "minPasswordLength": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024,
+        "default": 15,
+        "description": "Minimum Unicode code points for new and changed passwords. Existing passwords remain valid."
+      }
+    },
+    "additionalProperties": false
+  }
 }

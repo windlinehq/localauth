@@ -50,6 +50,52 @@ async function addPlugin(home: string, name: string, provides: boolean) {
   return async () => (await import(pathToFileURL(path).href)).context as PluginContext;
 }
 
+test("configured minimum applies to enrollment and resets while existing passwords keep working", async () => {
+  await using f = await fixture();
+  const key = "minPasswordLength";
+  expect(f.local(["--help"])).toContain("at least 15 characters");
+  f.run(["config", "set", "localauth", key, "8"]);
+  f.run(["config", "validate"]);
+  expect(f.local(["--help"])).toContain("at least 8 characters");
+  f.local(["setup"]);
+  f.run(["user", "create", "alice"]);
+  const attach = ["user", "attach", "alice", "--password-stdin"];
+  const reset = ["passwd", "alice", "--password-stdin"];
+  const password = "🙂".repeat(8);
+  expect(f.local(attach, "🙂".repeat(7), false)).toContain("at least 8 characters");
+  f.local(attach, password);
+  expect(f.local(reset, "short", false)).toContain("at least 8 characters");
+  f.run(["config", "unset", "localauth", key]);
+  expect(f.local(reset, password, false)).toContain("at least 15 characters");
+
+  const client = await addPlugin(f.home, "test-ui", false);
+  const core = await startCore({ home: f.home });
+  try {
+    const { scopes } = await client();
+    const { challengeId } = await scopes.call("auth@1", "localauth", "beginLogin") as BeginLoginResult;
+    const result = await scopes.call("auth@1", "localauth", "completeLogin", {
+      challengeId, payload: { username: "alice", password },
+    });
+    expect(result).toMatchObject({ userId: "alice" });
+  } finally {
+    await core.stop();
+  }
+}, 20000);
+
+test("Core validates the minimum password length before loading localauth", async () => {
+  await using f = await fixture();
+  for (const value of ["0", "1.5", '"8"', "1025"]) {
+    await Bun.write(join(f.home, "config.toml"), `[localauth]\nminPasswordLength = ${value}\n`);
+    expect(f.run(["config", "validate"], "", false)).toContain("minPasswordLength");
+  }
+  const core = await startCore({ home: f.home });
+  try {
+    expect(core.rejected.map(plugin => plugin.name)).toContain("localauth");
+  } finally {
+    await core.stop();
+  }
+});
+
 test("CLI enrollment, concurrent server login, password rotation and detach isolate other providers", async () => {
   await using f = await fixture();
   f.run(["user", "create", "asher"]);

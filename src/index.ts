@@ -8,7 +8,7 @@ function open(context: PluginContext) {
   if (typeof context.tokens.revokeProviderTokens !== "function") {
     throw new Error("Update Windline Core to a version with provider-specific token revocation.");
   }
-  const credentials = new Credentials(context.dataDir);
+  const credentials = new Credentials(context.dataDir, context.config.minPasswordLength);
   const accounts = new Accounts(context, credentials);
   const login = createLogin(context, credentials);
   return { credentials, accounts, login };
@@ -34,5 +34,8 @@ export default {
   editableFields: { "auth@1:AuthVerify": [], "auth@1:AuthFail": [] },
   init(context) { active = open(context); },
   unload() { active?.credentials.close(); active = undefined; },
-  run(invocation) { return runCli(runtime().accounts, invocation); },
+  run(invocation) {
+    const { accounts, credentials } = runtime();
+    return runCli(accounts, invocation, credentials.passwordRequirement);
+  },
 } satisfies PluginDefinition;
