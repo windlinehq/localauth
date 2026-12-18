@@ -85,7 +85,7 @@ Failed attempts return a generic error. The provider limits failures to five per
 
 ## Development
 
-Check out Core next to this repo at `../core`. Runtime installation needs only Bun and the Core host. Local links are development dependencies for SDK types and integration tests.
+Check out Core next to this repo at `../core`. Runtime installation needs only Bun and the Core host. Bun installs SDK types from npm and links the sibling Core checkout for integration tests.
 
 ```sh
 (cd ../core && bun install && bun run build:sdk)
