@@ -162,16 +162,16 @@ export class Credentials {
     return fromRow(this.db.query(`SELECT ${COLUMNS} FROM credentials WHERE username = ? COLLATE BINARY`).get(username) as Record<string, unknown> | null);
   }
 
-  async verify(username: string, password: string): Promise<Credential | null> {
+  async verify(username: string, password: string, onError?: () => void): Promise<Credential | null> {
     // Raising the minimum must not lock out users with an existing password.
     if (!USERNAME_PATTERN.test(typeof username === "string" ? username : "") || !isPasswordInput(password)) {
-      await this.verifyDummy("invalid credential input");
+      await this.verifyDummy("invalid credential input", onError);
       return null;
     }
 
     const record = this.getByUsername(username);
     if (!record) {
-      await this.verifyDummy(password);
+      await this.verifyDummy(password, onError);
       return null;
     }
 
@@ -179,6 +179,7 @@ export class Credentials {
       const valid = await Bun.password.verify(password, record.passwordHash);
       return valid && this.isCurrent(record) ? record : null;
     } catch {
+      onError?.();
       return null;
     }
   }
@@ -235,11 +236,11 @@ export class Credentials {
     return stored !== null && recordsEqual(record, stored);
   }
 
-  private async verifyDummy(password: string): Promise<void> {
+  private async verifyDummy(password: string, onError?: () => void): Promise<void> {
     try {
       await Bun.password.verify(password, await getDummyHash());
     } catch {
-      // Verification failures intentionally have the same public result as bad credentials.
+      onError?.();
     }
   }
 }

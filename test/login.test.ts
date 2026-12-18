@@ -222,3 +222,15 @@ describe("localauth login provider", () => {
     await Promise.all(pending);
   });
 });
+
+test("logs internal verification failures without revealing credentials or changing the public error", async () => {
+  const { login, logs, context } = harness({ verify: async () => { throw new Error("private database details"); } });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { challengeId } = await start(login);
+    await expect(login.completeLogin({ caller: "plugin:login-ui" }, {
+      challengeId, payload: { username: "alice", password: "correct horse" },
+    })).rejects.toThrow("Login failed.");
+    context.log = () => { throw new Error("broken sink"); };
+  }
+  expect(logs).toEqual(["Credential or account attachment verification failed."]);
+});

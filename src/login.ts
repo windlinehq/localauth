@@ -91,6 +91,10 @@ export function createLogin(
   const attempts = new Map<string, AttemptBucket>();
   let activeVerifications = 0;
 
+  function warn(message: string): void {
+    try { context.log(message); } catch { /* Preserve the generic login response. */ }
+  }
+
   function pruneChallenges(now: number): void {
     for (const [id, challenge] of challenges) {
       if (challenge.expiresAt <= now) challenges.delete(id);
@@ -113,7 +117,7 @@ export function createLogin(
         caller,
       }, undefined, { schema: authEventSchemas["auth@1:AuthFail"], editableFields: [] });
     } catch {
-      // AuthFail is advisory; never replace the public generic login failure with hook details.
+      warn("AuthFail event delivery failed.");
     }
   }
 
@@ -177,7 +181,10 @@ export function createLogin(
     async beginLogin(call: CallInfo) {
       const now = Date.now();
       pruneChallenges(now);
-      if (challenges.size >= MAX_CHALLENGES) throw new Error(LOGIN_FAILURE);
+      if (challenges.size >= MAX_CHALLENGES) {
+        warn("Login challenge limit reached.");
+        throw new Error(LOGIN_FAILURE);
+      }
       const challengeId = crypto.randomUUID();
       const expiresAt = now + CHALLENGE_TTL_MS;
       challenges.set(challengeId, { caller: call.caller, expiresAt });
@@ -207,15 +214,19 @@ export function createLogin(
       }
 
       const reservation = reserveAttempt(username, now);
-      if (!reservation) return fail(caller);
+      if (!reservation) {
+        warn("Login throttled by attempt or concurrency limits.");
+        return fail(caller);
+      }
 
       let record: Credential | null = null;
       let verified = false;
       try {
-        record = await credentials.verify(username, password);
+        record = await credentials.verify(username, password, () => warn("Password verification failed internally."));
         verified = record !== null && record.username === username && validCredential(record)
           && credentials.isCurrent(record) && attached(record);
       } catch {
+        warn("Credential or account attachment verification failed.");
         verified = false;
       } finally {
         releaseAttempt(reservation, verified);
@@ -249,10 +260,14 @@ export function createLogin(
         }, { schema: authEventSchemas["auth@1:AuthVerify"], editableFields: [] });
         cancelled = emitted.cancelled;
       } catch {
+        warn("AuthVerify or token issuance failed.");
         return fail(caller);
       }
 
-      if (cancelled || !minted) return fail(caller);
+      if (cancelled || !minted) {
+        warn(cancelled ? "AuthVerify cancelled login." : "AuthVerify completed without issuing a token.");
+        return fail(caller);
+      }
       return {
         token: minted.token,
         tokenId: minted.tokenId,

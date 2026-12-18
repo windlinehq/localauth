@@ -107,3 +107,16 @@ describe("Credentials", () => {
     expect(store.isCurrent(previous)).toBe(true);
   });
 });
+
+it("reports an unreadable hash while returning the same result as a wrong password", async () => {
+  const { store } = await createStore();
+  const record = await store.prepare("user", "alice", "a valid example password");
+  store.insert(record);
+  let failures = 0;
+  const report = () => { failures++; };
+  expect(await store.verify("alice", "wrong", report)).toBeNull();
+  expect(failures).toBe(0);
+  store.replace(record, { ...record, passwordHash: "$argon2id$v=19$m=1,t=1,p=1$invalid$invalid" });
+  expect(await store.verify("alice", "wrong", report)).toBeNull();
+  expect(failures).toBe(1);
+});
