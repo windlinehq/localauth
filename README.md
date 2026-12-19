@@ -26,14 +26,14 @@ windline plugin localauth passwd asher --password-stdin < /run/secrets/asher
 
 ## Password length
 
-Set `minPasswordLength` under `[localauth]` in the home's `config.toml`, or use the CLI. This example sets a 12-character minimum.
+Set `minPasswordLength` under `[localauth]` in the home's `config.toml`, or use the CLI. This operator-managed policy is not exposed as an editable client config field. This example sets a 12-code-point minimum.
 
 ```sh
 windline config set localauth minPasswordLength 12
 windline config validate
 ```
 
-Choose a whole number from 1 to 1024. Lowering the minimum allows weaker passwords. The next `user attach` or `passwd` command uses the new minimum. Existing passwords keep working after a change. Run `windline config unset localauth minPasswordLength` to restore the default.
+Choose a whole number from 1 to 1024. Lowering the minimum allows weaker passwords. A committed live config change applies to the next `user attach` or `passwd` command. Existing passwords keep working after a change. Run `windline config unset localauth minPasswordLength` to restore the default.
 
 ## Manage access
 
@@ -85,11 +85,11 @@ Failed attempts return a generic error. The provider limits failures to five per
 
 ## Development
 
-Check out Core next to this repo at `../core`. Runtime installation needs only Bun and the Core host. Bun installs SDK types from npm and links the sibling Core checkout for integration tests.
+Check out Core next to this repo at `../core`. Runtime installation needs only Bun and the Core host. The SDK is linked from that sibling checkout for development and integration tests.
 
 ```sh
 (cd ../core && bun install && bun run build:sdk)
-bun install
+bun install --ignore-scripts
 bun run typecheck
 bun test
 ```

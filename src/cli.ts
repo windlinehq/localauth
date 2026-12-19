@@ -3,6 +3,7 @@ import { Writable } from "node:stream";
 import type { PluginRunInvocation } from "@windline/sdk";
 import type { Accounts } from "./accounts";
 import { MAX_PASSWORD_BYTES } from "./credentials";
+import { passwordRequirement } from "./password-policy";
 
 const usage = `Usage
   windline plugin localauth setup
@@ -50,7 +51,8 @@ async function readPassword(piped: boolean, requirement: string) {
   return password;
 }
 
-export async function runCli(accounts: Accounts, { args, token }: PluginRunInvocation, requirement: string): Promise<number> {
+export async function runCli(accounts: Accounts, { args, token }: PluginRunInvocation, minPasswordLength: number): Promise<number> {
+  const requirement = passwordRequirement(minPasswordLength);
   const help = `${usage}\n${requirement}`;
   const actor = { token };
   const piped = args.at(-1) === "--password-stdin";
@@ -64,14 +66,14 @@ export async function runCli(accounts: Accounts, { args, token }: PluginRunInvoc
   } else if (command === "user" && action === "attach" && [3, 4].includes(parts.length)) {
     accounts.checkEnrollment(userId);
     const name = username ?? (piped ? userId : (await prompt(`Username [${userId}]: `)) || userId);
-    await accounts.enroll(userId, name, await readPassword(piped, requirement), actor);
+    await accounts.enroll(userId, name, await readPassword(piped, requirement), actor, minPasswordLength);
     console.log(`Linked local username ${JSON.stringify(name)} to ${JSON.stringify(userId)}.`);
   } else if (command === "user" && action === "detach" && args.length === 3 && !piped) {
     accounts.removeLocal(userId, actor);
     console.log(`Removed local sign-in for ${JSON.stringify(userId)}.`);
   } else if (command === "passwd" && parts.length === 2) {
     accounts.current(action);
-    await accounts.reset(action, await readPassword(piped, requirement));
+    await accounts.reset(action, await readPassword(piped, requirement), minPasswordLength);
     console.log("Password changed. Existing local logins have been revoked.");
   } else {
     console.error(help);

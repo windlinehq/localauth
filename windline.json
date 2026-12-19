@@ -4,14 +4,20 @@
   "provides": ["auth@1"],
   "config": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Local sign-in",
+    "description": "Operator-managed policy for local account passwords.",
     "type": "object",
     "properties": {
       "minPasswordLength": {
+        "title": "Minimum password length",
         "type": "integer",
         "minimum": 1,
         "maximum": 1024,
         "default": 15,
-        "description": "Minimum Unicode code points for new and changed passwords. Existing passwords remain valid."
+        "description": "Minimum Unicode code points for new and changed passwords. Existing passwords remain valid.",
+        "x-windline": {
+          "live": true
+        }
       }
     },
     "additionalProperties": false

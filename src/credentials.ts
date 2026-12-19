@@ -3,6 +3,9 @@ import { closeSync, chmodSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { Database } from "bun:sqlite";
+import { DEFAULT_MIN_PASSWORD_LENGTH, MAX_PASSWORD_BYTES, passwordRequirement, resolveMinimumPasswordLength } from "./password-policy";
+
+export { MAX_PASSWORD_BYTES } from "./password-policy";
 
 export interface Credential {
   userId: string;
@@ -13,7 +16,6 @@ export interface Credential {
 
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/;
 const ARGON2ID_HASH_PATTERN = /^\$argon2id\$v=\d+\$m=\d+,t=\d+,p=\d+\$[^$]+\$[^$]+$/;
-export const MAX_PASSWORD_BYTES = 1024;
 const COLUMNS = "user_id, username, external_id, password_hash";
 
 function validateUserId(userId: string): void {
@@ -105,12 +107,8 @@ export class Credentials {
   private readonly minPasswordLength: number;
   private closed = false;
 
-  constructor(dataDir: string, minPasswordLength: unknown = 15) {
-    if (typeof minPasswordLength !== "number" || !Number.isInteger(minPasswordLength)
-      || minPasswordLength < 1 || minPasswordLength > MAX_PASSWORD_BYTES) {
-      throw new TypeError(`minPasswordLength must be an integer from 1 to ${MAX_PASSWORD_BYTES}.`);
-    }
-    this.minPasswordLength = minPasswordLength;
+  constructor(dataDir: string, minPasswordLength: unknown = DEFAULT_MIN_PASSWORD_LENGTH) {
+    this.minPasswordLength = resolveMinimumPasswordLength(minPasswordLength);
     if (typeof dataDir !== "string" || dataDir.length === 0) throw new TypeError("Invalid data directory");
     const directory = resolve(dataDir);
     if (directory === resolve("/")) throw new TypeError("Invalid data directory");
@@ -185,15 +183,15 @@ export class Credentials {
   }
 
   get passwordRequirement(): string {
-    const unit = this.minPasswordLength === 1 ? "character" : "characters";
-    return `Use at least ${this.minPasswordLength} ${unit} and at most ${MAX_PASSWORD_BYTES} UTF-8 bytes for the password.`;
+    return passwordRequirement(this.minPasswordLength);
   }
 
-  async prepare(userId: string, username: string, password: string): Promise<Credential> {
+  async prepare(userId: string, username: string, password: string, minPasswordLength = this.minPasswordLength): Promise<Credential> {
     validateUserId(userId);
     validateUsername(username);
-    if (!isPasswordInput(password) || Array.from(password).length < this.minPasswordLength) {
-      throw new TypeError(this.passwordRequirement);
+    const minimum = resolveMinimumPasswordLength(minPasswordLength);
+    if (!isPasswordInput(password) || Array.from(password).length < minimum) {
+      throw new TypeError(passwordRequirement(minimum));
     }
     const passwordHash = await Bun.password.hash(password, { algorithm: "argon2id" });
     return {

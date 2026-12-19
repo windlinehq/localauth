@@ -37,10 +37,10 @@ export class Accounts {
     }
   }
 
-  async enroll(userId: string, username: string, password: string, actor: AdminActor): Promise<void> {
+  async enroll(userId: string, username: string, password: string, actor: AdminActor, minPasswordLength?: number): Promise<void> {
     this.checkEnrollment(userId);
     if (this.credentials.getByUsername(username)) throw new Error("That local username is already in use.");
-    const next = await this.credentials.prepare(userId, username, password);
+    const next = await this.credentials.prepare(userId, username, password, minPasswordLength);
     this.credentials.transaction(() => {
       this.checkEnrollment(userId);
       this.credentials.insert(next);
@@ -144,9 +144,9 @@ export class Accounts {
     return record;
   }
 
-  async reset(userId: string, password: string): Promise<void> {
+  async reset(userId: string, password: string, minPasswordLength?: number): Promise<void> {
     const previous = this.current(userId);
-    const prepared = await this.credentials.prepare(userId, previous.username, password);
+    const prepared = await this.credentials.prepare(userId, previous.username, password, minPasswordLength);
     const next = { ...prepared, externalId: previous.externalId };
     this.credentials.transaction(() => {
       this.current(userId);

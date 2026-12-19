@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -49,6 +49,11 @@ async function addPlugin(home: string, name: string, provides: boolean) {
   `);
   return async () => (await import(pathToFileURL(path).href)).context as PluginContext;
 }
+
+test("password policy remains operator-only and is marked for live updates", async () => {
+  const manifest = JSON.parse(await readFile(resolve(import.meta.dir, "../windline.json"), "utf8"));
+  expect(manifest.config.properties.minPasswordLength["x-windline"]).toEqual({ live: true });
+});
 
 test("configured minimum applies to enrollment and resets while existing passwords keep working", async () => {
   await using f = await fixture();
