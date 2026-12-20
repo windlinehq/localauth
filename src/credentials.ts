@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { closeSync, chmodSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
-import { Database } from "bun:sqlite";
+import { Database, type Statement } from "bun:sqlite";
 import { DEFAULT_MIN_PASSWORD_LENGTH, MAX_PASSWORD_BYTES, passwordRequirement, resolveMinimumPasswordLength } from "./password-policy";
 
 export { MAX_PASSWORD_BYTES } from "./password-policy";
@@ -92,6 +92,7 @@ function getDummyHash(): Promise<string> {
   if (!dummyHashPromise) {
     const dummyPassword = randomBytes(32).toString("base64url");
     dummyHashPromise = Bun.password.hash(dummyPassword, { algorithm: "argon2id" });
+    dummyHashPromise.catch(() => { dummyHashPromise = undefined; });
   }
   return dummyHashPromise;
 }
@@ -105,6 +106,11 @@ let dummyHashPromise: Promise<string> | undefined;
 export class Credentials {
   private readonly db: Database;
   private readonly minPasswordLength: number;
+  private readonly selectByUserStmt: Statement;
+  private readonly selectByUsernameStmt: Statement;
+  private readonly insertStmt: Statement;
+  private readonly replaceStmt: Statement;
+  private readonly removeStmt: Statement;
   private closed = false;
 
   constructor(dataDir: string, minPasswordLength: unknown = DEFAULT_MIN_PASSWORD_LENGTH) {
@@ -131,11 +137,23 @@ export class Credentials {
         ) WITHOUT ROWID;
       `);
       chmodSync(databasePath, 0o600);
+      this.selectByUserStmt = db.query(`SELECT ${COLUMNS} FROM credentials WHERE user_id = ?`);
+      this.selectByUsernameStmt = db.query(`SELECT ${COLUMNS} FROM credentials WHERE username = ? COLLATE BINARY`);
+      this.insertStmt = db.query(`INSERT INTO credentials (${COLUMNS}) VALUES (?, ?, ?, ?)`);
+      this.replaceStmt = db.query(`
+        UPDATE credentials SET username = ?, password_hash = ?
+        WHERE ${credentialsMatchSql()}
+      `);
+      this.removeStmt = db.query(`DELETE FROM credentials WHERE ${credentialsMatchSql()}`);
     } catch (error) {
       db.close();
       throw error;
     }
     this.db = db;
+  }
+
+  warmDummyHash(): void {
+    void getDummyHash().catch(() => {});
   }
 
   // Serialize the final credential check and Core operation with CLI writers in other processes.
@@ -152,12 +170,12 @@ export class Credentials {
 
   getByUser(userId: string): Credential | null {
     validateUserId(userId);
-    return fromRow(this.db.query(`SELECT ${COLUMNS} FROM credentials WHERE user_id = ?`).get(userId) as Record<string, unknown> | null);
+    return fromRow(this.selectByUserStmt.get(userId) as Record<string, unknown> | null);
   }
 
   getByUsername(username: string): Credential | null {
     validateUsername(username);
-    return fromRow(this.db.query(`SELECT ${COLUMNS} FROM credentials WHERE username = ? COLLATE BINARY`).get(username) as Record<string, unknown> | null);
+    return fromRow(this.selectByUsernameStmt.get(username) as Record<string, unknown> | null);
   }
 
   async verify(username: string, password: string, onError?: () => void): Promise<Credential | null> {
@@ -204,7 +222,7 @@ export class Credentials {
 
   insert(record: Credential): void {
     validateRecord(record);
-    this.db.query(`INSERT INTO credentials (${COLUMNS}) VALUES (?, ?, ?, ?)`).run(...credentialParams(record));
+    this.insertStmt.run(...credentialParams(record));
   }
 
   replace(previous: Credential, next: Credential): void {
@@ -214,22 +232,19 @@ export class Credentials {
       throw new TypeError("Credential identity cannot change during replacement");
     }
 
-    const result = this.db.query(`
-      UPDATE credentials SET username = ?, password_hash = ?
-      WHERE ${credentialsMatchSql()}
-    `).run(next.username, next.passwordHash, ...credentialParams(previous));
+    const result = this.replaceStmt.run(next.username, next.passwordHash, ...credentialParams(previous));
     if (result.changes !== 1) throw new Error("Credential changed before replacement");
   }
 
   remove(record: Credential): void {
     validateRecord(record);
-    const result = this.db.query(`DELETE FROM credentials WHERE ${credentialsMatchSql()}`).run(...credentialParams(record));
+    const result = this.removeStmt.run(...credentialParams(record));
     if (result.changes !== 1) throw new Error("Credential changed before removal");
   }
 
   isCurrent(record: Credential): boolean {
     validateRecord(record);
-    const current = this.db.query(`SELECT ${COLUMNS} FROM credentials WHERE user_id = ?`).get(record.userId) as Record<string, unknown> | null;
+    const current = this.selectByUserStmt.get(record.userId) as Record<string, unknown> | null;
     const stored = fromRow(current);
     return stored !== null && recordsEqual(record, stored);
   }

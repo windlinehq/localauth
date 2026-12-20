@@ -90,6 +90,11 @@ export function createLogin(
   const challenges = new Map<string, Challenge>();
   const attempts = new Map<string, AttemptBucket>();
   let activeVerifications = 0;
+  let dummyHashWarmed = false;
+  let challengesMonotonic = true;
+  let lastChallengeExpiresAt = -Infinity;
+  let attemptsMonotonic = true;
+  let lastAttemptWindowStart = -Infinity;
 
   function warn(message: string): void {
     try { context.log(message); } catch { /* Preserve the generic login response. */ }
@@ -97,15 +102,29 @@ export function createLogin(
 
   function pruneChallenges(now: number): void {
     for (const [id, challenge] of challenges) {
-      if (challenge.expiresAt <= now) challenges.delete(id);
+      if (challenge.expiresAt <= now) {
+        challenges.delete(id);
+      } else if (challengesMonotonic) {
+        break;
+      }
+    }
+    if (challenges.size === 0) {
+      challengesMonotonic = true;
+      lastChallengeExpiresAt = -Infinity;
     }
   }
 
   function pruneAttempts(now: number): void {
     for (const [identity, bucket] of attempts) {
-      if (now - bucket.windowStartedAt >= RATE_WINDOW_MS && bucket.inFlight === 0) {
-        attempts.delete(identity);
+      if (now - bucket.windowStartedAt >= RATE_WINDOW_MS) {
+        if (bucket.inFlight === 0) attempts.delete(identity);
+      } else if (attemptsMonotonic) {
+        break;
       }
+    }
+    if (attempts.size === 0) {
+      attemptsMonotonic = true;
+      lastAttemptWindowStart = -Infinity;
     }
   }
 
@@ -134,6 +153,8 @@ export function createLogin(
     if (!bucket) {
       if (attempts.size >= MAX_TRACKED_IDENTITIES) return null;
       bucket = { windowStartedAt: now, failures: 0, inFlight: 0 };
+      if (now < lastAttemptWindowStart) attemptsMonotonic = false;
+      else lastAttemptWindowStart = now;
       attempts.set(username, bucket);
     }
     if (
@@ -179,6 +200,10 @@ export function createLogin(
     },
 
     async beginLogin(call: CallInfo) {
+      if (!dummyHashWarmed) {
+        dummyHashWarmed = true;
+        void credentials.warmDummyHash?.();
+      }
       const now = Date.now();
       pruneChallenges(now);
       if (challenges.size >= MAX_CHALLENGES) {
@@ -187,6 +212,8 @@ export function createLogin(
       }
       const challengeId = crypto.randomUUID();
       const expiresAt = now + CHALLENGE_TTL_MS;
+      if (expiresAt < lastChallengeExpiresAt) challengesMonotonic = false;
+      else lastChallengeExpiresAt = expiresAt;
       challenges.set(challengeId, { caller: call.caller, expiresAt });
       return { challengeId, flow: "credentials", expiresAt };
     },
