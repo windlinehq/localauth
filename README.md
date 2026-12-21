@@ -85,7 +85,7 @@ Failed attempts return a generic error. The provider limits failures to five per
 
 ## Development
 
-Check out Core next to this repo at `../core`. Runtime installation needs only Bun and the Core host. The SDK is linked from that sibling checkout for development and integration tests.
+Check out Core next to this repo at `../core`. The published `@windline/sdk` 0.5.1 package is a development-only dependency; runtime installation needs only Bun and the Core host. Integration tests load the sibling Core checkout, so build its local SDK first.
 
 ```sh
 (cd ../core && bun install && bun run build:sdk)
