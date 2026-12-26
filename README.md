@@ -8,17 +8,15 @@ Use a version of Core that includes the user CLI and provider-specific token rev
 
 ```sh
 windline plugin install https://github.com/windlinehq/localauth
+windline user create demo-user
 windline plugin localauth setup
-windline user create asher
-windline plugin localauth user attach asher alice
-windline user info asher
 ```
 
-Skip `user create` for an existing account. If the runtime was running before installation, restart it to load the new plugin. The example links username `alice` to Core user `asher`. Omitting the username prompts with the Core ID as the default. Enter the password twice at the hidden prompts.
+Skip `user create` for an existing account. If the runtime was running before installation, restart it to load the new plugin. In a terminal, setup asks before preparing the issuer. You can then select an existing Core user, review the username and issuer permission, and enter the password twice at hidden prompts. You can also finish after preparing the issuer and run `windline plugin localauth user attach <id> [username]` later.
 
 Usernames are case-sensitive, 1–64 ASCII letters, digits or `._@-`, starting with a letter or digit. Passwords default to a minimum of 15 Unicode code points and always have a maximum of 1024 UTF-8 bytes. Spaces are preserved.
 
-For automation, append `--password-stdin` to attach or passwd and redirect a single line from a protected secret source. The username defaults to the Core ID when using this option.
+In scripts with redirected input or output, `setup` prepares the issuer without prompting. For automation, append `--password-stdin` to attach or passwd and redirect a single line from a protected secret source. The username defaults to the Core ID when using this option.
 
 ```sh
 windline plugin localauth passwd asher --password-stdin < /run/secrets/asher

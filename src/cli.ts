@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
-import type { CliDocSpec, PluginCliHost, PluginRunInvocation } from "@windline/sdk";
+import type { AdminActor, CliDocSpec, PluginCliHost, PluginContext, PluginRunInvocation } from "@windline/sdk";
 import type { Accounts } from "./accounts";
 import { MAX_PASSWORD_BYTES } from "./credentials";
 import { passwordRequirement } from "./password-policy";
@@ -22,7 +22,7 @@ export function localAuthCliDoc(requirement: string): CliDocSpec {
       {
         title: "Setup",
         commands: [
-          { name: "setup", hint: "Prepare the local sign-in issuer account" },
+          { name: "setup", hint: "Prepare the local sign-in issuer and optionally link an existing Core user", tip: "In scripts, setup prepares the issuer. Use user attach --password-stdin to enroll separately." },
         ],
       },
       {
@@ -97,6 +97,47 @@ async function readPassword(piped: boolean, requirement: string, cli?: PluginCli
   const password = await promptReadline(`${requirement}\nNew password: `, true);
   if (password !== await promptReadline("Confirm password: ", true)) throw new Error("Passwords do not match.");
   return password;
+}
+
+async function setup(
+  accounts: Accounts, context: PluginContext, actor: AdminActor, cli: PluginCliHost,
+  requirement: string, minPasswordLength: number,
+): Promise<number> {
+  const needsSetup = accounts.needsSetup();
+  cli.io.out(cli.keyValues([["Local sign-in issuer", needsSetup ? "Create localauth-issuer" : "Ready"], ["Password policy", requirement]]));
+  if (needsSetup) {
+    if (!(await cli.prompts.confirm("Create and attach the local sign-in issuer?", false))) return 0;
+    accounts.setup(actor);
+    cli.io.out("Local sign-in is ready.");
+  }
+
+  const users = context.permissions.listUsers()
+    .map(({ id }) => id)
+    .filter((id) => id !== "root" && id !== "localauth-issuer" &&
+      !context.permissions.listAuthAttachments(id).some(({ provider }) => provider === context.name));
+  if (!users.length) {
+    cli.io.out("To enroll another account, run windline user create <id> and then windline plugin localauth user attach <id>.");
+    return 0;
+  }
+  const selected = await cli.prompts.select("Set up sign-in for an existing Core user", [
+    { value: "skip", label: "Finish without linking a user" },
+    ...users.map((id) => ({ value: `user:${id}`, label: cli.terminalLine(id) })),
+  ], true);
+  if (selected === "skip") {
+    cli.io.out("Run windline plugin localauth user attach <id> to link a user later.");
+    return 0;
+  }
+
+  const id = selected.slice("user:".length);
+  accounts.checkEnrollment(id);
+  const username = await cli.prompts.text("Username", { initialValue: id, defaultValue: id });
+  cli.io.out(cli.keyValues([["Core user", cli.terminalLine(id)], ["Local username", cli.terminalLine(username)],
+    ["Issuer permission", cli.terminalLine(context.permissions.mintTokenNode(id))]]));
+  if (!(await cli.prompts.confirm("Link this local sign-in?", false))) return 0;
+  await accounts.enroll(id, username, await readPassword(false, requirement, cli), actor, minPasswordLength);
+  cli.io.out(`Linked local username ${cli.terminalLine(JSON.stringify(username))} to ${cli.terminalLine(JSON.stringify(id))}.`);
+  cli.io.out("Choose Local sign-in in your Windline client and use the new username and password.");
+  return 0;
 }
 
 export async function runCli(
@@ -187,6 +228,7 @@ export async function runCli(
 
     const [command, action, userId, username] = parts;
     if (command === "setup" && parts.length === 1 && !piped) {
+      if (cli?.interactive) return await setup(accounts, context, actor, cli, requirement, minPasswordLength);
       accounts.setup(actor);
       const line = "Local sign-in is ready.";
       out(cli, cli?.ui.color ? cli.ui.pc.green(line) : line);

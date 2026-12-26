@@ -3,7 +3,7 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ensureHome, startCore } from "@windline/core";
+import { createPluginCliHost, ensureHome, startCore } from "@windline/core";
 import { getAuthForm, isAuthFormPayload } from "@windline/sdk";
 import type { AuthProviderInfo, BeginLoginResult, CompleteLoginResult, PluginContext } from "@windline/sdk";
 
@@ -53,6 +53,51 @@ async function addPlugin(home: string, name: string, provides: boolean) {
 test("password policy remains operator-only and is marked for live updates", async () => {
   const manifest = JSON.parse(await readFile(resolve(import.meta.dir, "../windline.json"), "utf8"));
   expect(manifest.config.properties.minPasswordLength["x-windline"]).toEqual({ live: true });
+});
+
+test("terminal setup confirms issuer creation and enrolls only the selected existing user", async () => {
+  await using f = await fixture();
+  const core = await startCore({ home: f.home });
+  try {
+    const p = core.permissions;
+    p.createUser("alex");
+    const output: string[] = [];
+    const confirmations: boolean[] = [];
+    let accept = false;
+    const cli = createPluginCliHost({
+      interactive: true,
+      io: { out: line => output.push(line), err: line => output.push(line) },
+      prompts: {
+        async select(_message, choices) {
+          expect(choices.map(({ value }) => String(value))).toEqual(["skip", "user:alex"]);
+          return choices[1]!.value;
+        },
+        async text(_message, options) { expect(options?.defaultValue).toBe("alex"); return "alex"; },
+        async password() { return "fixture-password-only"; },
+        async confirm(_message, initialValue) {
+          expect(initialValue).toBe(false);
+          confirmations.push(accept);
+          return accept;
+        },
+        async multiselect() { throw new Error("Unexpected prompt"); },
+      },
+    });
+    expect(await core.runPlugin("localauth", ["setup", "--json"], cli)).toBe(2);
+    expect(confirmations).toEqual([]);
+    expect(await core.runPlugin("localauth", ["setup"], cli)).toBe(0);
+    expect(p.getUser("localauth-issuer")).toBeNull();
+    accept = true;
+    expect(await core.runPlugin("localauth", ["setup"], cli)).toBe(0);
+    expect(confirmations).toEqual([false, true, true]);
+    expect(p.resolvePrincipal("plugin:localauth")).toBe("localauth-issuer");
+    expect(p.listAuthAttachments("alex")).toHaveLength(1);
+    expect(p.getUserPermissions("localauth-issuer").allow).toEqual([
+      p.mintTokenNode("alex"), p.mintTokenNode("localauth-issuer"),
+    ]);
+    expect(output.join("\n")).not.toContain("fixture-password-only");
+  } finally {
+    await core.stop();
+  }
 });
 
 test("configured minimum applies to enrollment and resets while existing passwords keep working", async () => {

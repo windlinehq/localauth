@@ -8,12 +8,18 @@ export class Accounts {
 
   private get principal() { return `plugin:${this.context.name}`; }
 
-  // This is a one-time, explicit CLI operation. Never adopt an existing account by name.
-  setup(actor: AdminActor): void {
+  needsSetup(): boolean {
     const p = this.context.permissions;
     const current = p.resolvePrincipal(this.principal);
-    if (current === issuer) return;
+    if (current === issuer) return false;
     if (current || p.getUser(issuer)) throw new Error("The localauth principal or issuer account is already in use.");
+    return true;
+  }
+
+  // This is a one-time, explicit CLI operation. Never adopt an existing account by name.
+  setup(actor: AdminActor): void {
+    if (!this.needsSetup()) return;
+    const p = this.context.permissions;
     p.createUser(issuer, { displayName: "Local sign-in service", actor });
     p.attachPrincipal(this.principal, issuer, actor);
   }
